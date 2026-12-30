@@ -1,0 +1,687 @@
+FitFlow (GR14) — Full-Stack Fitness & Nutrition App
+
+Build a full-stack fitness and nutrition SPA called FitFlow, branded as GR14.
+
+TECH STACK
+
+
+Frontend: Single HTML entry point, Tailwind CDN, Vanilla JavaScript (no frameworks)
+Backend: Node.js + Express (only for food API proxy — keep it minimal)
+Database: Firebase Firestore (real-time, client-side SDK) + Firebase Auth
+Charts: Chart.js CDN
+Architecture: True SPA — no page reloads, JS-based routing
+
+
+
+PRIORITY BUILD ORDER
+
+Build in this exact sequence. Each step must be functional before moving to the next:
+
+
+Auth + role-based routing (login page → redirect by role)
+Firebase config injection via Express template
+Admin: Client management (create, list, edit, delete)
+Admin: Video Library
+Admin: Exercise Library (pre-populate 20+ exercises)
+Admin: Routine Builder (blocks, exercises, copy block, copy day)
+Admin: Diet Builder + food search proxy
+Admin: Assign routines + diets to clients
+Admin: Client Progress Viewer
+Client: View routine + log exercises (checkbox + weight → Firestore)
+Client: View diet + log daily nutrition
+Client: Progress charts
+Admin Dashboard: global stats + charts
+
+
+
+AUTHENTICATION & ROLES
+
+
+Admin: fixed email admin@fitflow.com
+Client: created by admin or self-registered
+
+
+Entry point: / → login page
+
+After login: admin → /admin, client → /client
+
+Route guard: accessing wrong role path redirects to /
+
+Firebase Auth handles session persistence (stays logged in on refresh)
+
+
+FIRESTORE STRUCTURE
+
+/users/{uid}
+  name, email, role ("admin"|"client"), age, weight, height, goal
+  assignedRoutine (routineId | null)
+  assignedDiet (dietId | null)
+  lastActive (timestamp)
+
+/videos/{videoId}
+  title, url, category, description, createdAt
+
+/exercises/{exerciseId}
+  name, muscleGroup, defaultSets, defaultReps, defaultRest (seconds)
+  suggestedWeight (string: "60kg" or "Peso corporal")
+  notes, videoUrl
+
+/routines/{routineId}
+  name, createdBy (uid), assignedTo: [uid, ...]
+  days: {
+    monday: { blocks: [{ blockName, description, exercises: [{ name, sets, reps, restSeconds, suggestedWeight, notes, videoUrl }] }] },
+    tuesday: { blocks: [...] },
+    wednesday: { blocks: [...] },
+    thursday: { blocks: [...] },
+    friday: { blocks: [...] },
+    saturday: { blocks: [...] },
+    sunday: { blocks: [...] }
+  }
+
+/diets/{dietId}
+  name, dailyCalories, assignedTo: [uid, ...]
+  macros: { protein, carbs, fat }
+  meals: {
+    breakfast:      [{ name, quantity, calories, protein, carbs, fat }],
+    morningSnack:   [...],
+    lunch:          [...],
+    afternoonSnack: [...],
+    dinner:         [...]
+  }
+
+/logs/{uid}/workouts/{YYYY-MM-DD}
+  blocks: {
+    "BlockName": {
+      exercises: {
+        "ExerciseName": { completed: bool, loggedWeight: string }
+      }
+    }
+  }
+
+/logs/{uid}/nutrition/{YYYY-MM-DD}
+  meals: {
+    breakfast:      [{ name, quantity, calories, protein, carbs, fat }],
+    morningSnack:   [...],
+    lunch:          [...],
+    afternoonSnack: [...],
+    dinner:         [...]
+  }
+  totals: { calories, protein, carbs, fat }
+
+
+VIDEO LIBRARY
+
+Firestore path: /videos/{id}
+
+Admin sidebar link: "Biblioteca de Videos"
+
+Admin can:
+
+
+View all videos as cards (show thumbnail if YouTube URL detected)
+Add video: title (required), URL (required), category (dropdown: Fuerza / Cardio / Movilidad / Técnica / Otro), description (optional)
+Edit / Delete any video
+Search bar: real-time filter by title OR category
+
+
+Video Picker Modal (shared component used in Exercise Library + Routine Builder):
+
+
+Triggered by a "Seleccionar de biblioteca" button next to any video URL field
+Shows all videos in a scrollable list with search/filter input
+Click a video row → closes modal, auto-fills the video URL input in parent form
+Admin can also type/paste a URL manually instead
+
+
+
+EXERCISE LIBRARY
+
+Firestore path: /exercises/{id}
+
+Admin sidebar link: "Biblioteca de Ejercicios"
+
+Fields per exercise:
+
+FieldTypeNotesnametextrequiredmuscleGroupdropdownPecho / Espalda / Hombros / Bíceps / Tríceps / Core / Glúteos / Cuádriceps / Isquiotibiales / Pantorrillas / Fullbody / OtrodefaultSetsnumbere.g. 4defaultRepstexte.g. "12" or "Al fallo"defaultRestnumberseconds, e.g. 90suggestedWeighttexte.g. "60kg" or "Peso corporal"notestextareaoptionalvideoUrltext + button"Seleccionar de biblioteca" opens Video Picker Modal
+
+On first load: if exercise library is empty, pre-populate with 20+ common exercises covering all muscle groups.
+
+Exercise Picker Modal (shared component used in Routine Builder):
+
+
+Opens when admin clicks "Añadir ejercicio" inside a block
+Search input → real-time filter by exercise name
+Each result row: exercise name + muscle group badge
+Click exercise → closes modal, auto-fills all fields in the new exercise row
+Admin can override any field after selection
+
+
+
+ROUTINE BUILDER
+
+Firestore path: /routines/{id}
+
+Structure:
+
+Routine → Days (Mon–Sun) → Blocks → Exercises
+
+Creating / Editing a Routine:
+
+
+Routine name (text input at top)
+Day tabs: Lunes / Martes / Miércoles / Jueves / Viernes / Sábado / Domingo
+Each day tab shows its blocks
+
+
+Block structure displayed:
+
+[Block Header: "Bloque A – Fuerza"  (rename)(duplicate)(delete)(↑↓)]
+[Description: optional text]
+[Exercise Row 1: Name | Sets | Reps | Rest | Suggested Weight | Notes | Video | (delete)]
+[Exercise Row 2: ...]
+[+ Añadir ejercicio]
+
+Block operations (ALL REQUIRED):
+
+➕ Add block: button at bottom of day → adds new empty block with default name "Bloque X"
+
+✏️ Rename block: click block name → inline text input
+
+🗑️ Delete block: confirmation dialog "¿Eliminar este bloque?"
+
+⧉ Duplicate block:
+
+
+Click duplicate icon on block header
+Modal appears: "¿Copiar bloque a:"
+
+Option A: "Este mismo día" → appends copy to current day
+Option B: "Otro día" → shows dropdown (Lunes–Domingo, excluding current) → appends copy to target day
+
+
+
+Deep clone: JSON.parse(JSON.stringify(block)) — no shared references
+
+
+↑↓ Reorder blocks: up/down arrow buttons on each block, swaps position in the blocks array
+
+Exercise row fields (inside each block):
+
+
+Name (text, pre-filled via Exercise Picker)
+Sets (number)
+Reps (text: "12" or "Al fallo" or "10-12")
+Rest in seconds (number, displayed as "90 seg")
+Suggested weight (text: "60kg", "Peso corporal", etc.)
+Notes (text, optional)
+Video URL (text input) + "📎 Seleccionar de biblioteca" button + "▶ Ver" link icon if URL is set
+🗑️ Delete exercise button
+
+
+Day copy operation (REQUIRED):
+
+
+Each day tab has a "⧉ Copiar día" button
+Click → modal "Copiar [Lunes] a:" with two options:
+
+Reemplazar: replaces target day's blocks entirely
+Añadir: appends source day's blocks to target day's existing blocks
+
+
+
+Target selection: checkboxes for all other days
+If "Reemplazar" is selected, show warning: "¿Seguro? Se perderán los bloques actuales de [Martes]"
+On confirm: deep clone all blocks + exercises to target day(s)
+
+
+Routine Assignment (within routine edit page):
+
+
+Section: "Asignar a clientes"
+Checklist of all clients with name + email
+On save:
+
+Update /routines/{id}.assignedTo array
+For each newly assigned client: set /users/{uid}.assignedRoutine = routineId
+For each removed client: set /users/{uid}.assignedRoutine = null
+
+
+
+Do steps 1–3 with Promise.all() and show error toast if any fail
+
+
+
+
+
+
+DIET BUILDER
+
+Firestore path: /diets/{id}
+
+Diet structure:
+
+
+Name
+Daily calorie goal (number)
+Macro targets: protein (g), carbs (g), fat (g)
+5 meals: Desayuno / Media mañana / Almuerzo / Merienda / Cena
+
+
+Food search (CRITICAL FEATURE):
+
+Primary API: Open Food Facts (reliable, free, no auth, returns JSON)
+
+Backend route: GET /api/food/search?q=TERM
+
+javascript// server/routes/food.js
+const response = await axios.get('https://world.openfoodfacts.org/cgi/search.pl', {
+  params: {
+    search_terms: q,
+    json: 1,
+    action: 'process',
+    page_size: 20,
+    fields: 'id,product_name,nutriments,brands'
+  }
+});
+// Return clean JSON array:
+return products.map(p => ({
+  id: p.id,
+  name: p.product_name || 'Sin nombre',
+  brand: p.brands || '',
+  kcal_100g: p.nutriments['energy-kcal_100g'] || 0,
+  protein_100g: p.nutriments['proteins_100g'] || 0,
+  carbs_100g: p.nutriments['carbohydrates_100g'] || 0,
+  fat_100g: p.nutriments['fat_100g'] || 0
+}));
+
+Fallback API: BEDCA (Spanish DB, XML, use if OFF returns no results)
+
+Backend route: GET /api/bedca/search?q=TERM
+
+javascript// POST to https://www.bedca.net/bdpub/procquery.php
+// Content-Type: application/x-www-form-urlencoded
+// Body: q=<request><select>f_id,f_ori_name</select><from>food</from><where>f_ori_name like '%TERM%'</where><order>f_ori_name</order></request>&lang=es
+// Parse XML response with xml2js, return same JSON shape as Open Food Facts route
+
+Food search UX in diet builder:
+
+
+Admin clicks "➕ Añadir alimento" inside a meal
+Text input appears → admin types (debounced 400ms)
+Dropdown shows results: food name + brand + kcal/100g
+Click result → auto-fills: name, kcal/100g, protein/100g, carbs/100g, fat/100g
+Admin enters quantity in grams
+App instantly calculates totals:
+
+
+   calories = (kcal_100g × quantity) / 100
+   protein  = (protein_100g × quantity) / 100
+   carbs    = (carbs_100g × quantity) / 100
+   fat      = (fat_100g × quantity) / 100
+
+
+Row shows: name | quantity g | X kcal | Xg P | Xg C | Xg G | 🗑️
+
+
+Diet Assignment:
+
+Same pattern as routines:
+
+
+Update /diets/{id}.assignedTo
+Update each /users/{uid}.assignedDiet
+
+
+
+ADMIN PANEL
+
+Sidebar navigation (240px, always visible desktop / hamburger mobile):
+
+
+📊 Dashboard
+👥 Clientes
+💪 Rutinas
+🥗 Dietas
+🎬 Videos
+🏋️ Ejercicios
+
+
+Dashboard:
+
+
+Stat cards: Total clientes / Activos esta semana / Total rutinas / Total dietas
+Table: all clients → name | assigned routine | assigned diet | last active
+Bar chart (Chart.js): client activity per day (last 7 days, use lastActive timestamps)
+Button: "Exportar CSV" → download file with columns: nombre, email, rutina, dieta, último acceso
+
+
+Client Management:
+
+
+List: name, email, assigned routine name, assigned diet name, last active
+Create: modal with fields: name, email, password, age, weight, height, goal
+
+Creates Firebase Auth user + /users/{uid} doc
+
+
+
+Edit: same fields in modal
+Delete: deletes Firebase Auth user + Firestore doc (use Admin SDK on backend)
+Click client row → opens Client Progress Viewer
+
+
+Client Progress Viewer (admin):
+
+Full progress view for a specific client (modal or dedicated sub-view):
+
+Workout completion:
+
+
+Calendar grid showing last 30 days
+Days with logged workouts highlighted in accent color
+Completion % card: "X% de días con entrenamiento registrado"
+
+
+Exercise weight log:
+
+
+Dropdown: select exercise name (from all exercises logged by this client)
+Line chart (Chart.js): X = date, Y = logged weight in kg over time
+Show: personal record (max weight ever logged)
+
+
+Nutrition compliance:
+
+
+Bar chart: daily calories consumed vs daily goal (last 7/30 days)
+Donut or bar chart: average macro split
+
+
+Filter: Last 7 days / Last 30 days / All time
+
+Data source: read /logs/{uid}/workouts/* and /logs/{uid}/nutrition/* with Firestore queries
+
+
+CLIENT PANEL
+
+Navigation: sidebar (desktop) / bottom tab bar (mobile)
+
+
+🏋️ Mi Rutina
+🥗 Mi Dieta
+📈 Mi Progreso
+👤 Mi Perfil
+
+
+
+Mi Rutina
+
+
+Shows today's date + day of week
+Day tabs (Lunes–Domingo) — today's tab pre-selected
+Selected day: shows all blocks in order
+
+
+Each exercise card shows:
+
+
+Exercise name (bold, large)
+Sets × Reps — Descanso: X seg — Peso sugerido: X
+Notes (collapsible if long)
+Video button (if videoUrl set): opens YouTube iframe in modal or new tab
+
+
+Client interactions — saved to Firestore in real-time:
+
+☑️ Completion checkbox per exercise:
+
+
+Path: /logs/{uid}/workouts/{YYYY-MM-DD}/blocks/{blockName}/exercises/{exerciseName}/completed
+Save: true or false
+Visual: completed exercises get strikethrough + green checkmark
+
+
+⚖️ Actual weight input per exercise:
+
+
+Text input: "Peso usado (ej: 65kg)"
+Path: /logs/{uid}/workouts/{YYYY-MM-DD}/blocks/{blockName}/exercises/{exerciseName}/loggedWeight
+Auto-save: debounced 1000ms after typing, or on input blur
+
+
+On page load:
+
+
+Fetch /logs/{uid}/workouts/{today} from Firestore
+Pre-fill all checkboxes and weight inputs from existing log
+If no log yet for today: all unchecked, all weights empty
+
+
+Update lastActive: write current timestamp to /users/{uid}/lastActive when client visits Mi Rutina
+
+
+Mi Dieta
+
+
+Shows assigned diet: daily calorie goal + macro targets
+5 meal sections, each showing the planned foods with quantities and macros
+Progress bar: total calories consumed today / daily goal
+Macro rings (protein/carbs/fat): current vs target (use animated CSS or Chart.js doughnut)
+
+
+Food logging by client:
+
+
+"➕ Añadir alimento consumido" button per meal
+Same food search modal (Open Food Facts via backend proxy)
+Client selects food + enters quantity → macros auto-calculated
+Saved to /logs/{uid}/nutrition/{YYYY-MM-DD}
+Progress bars update in real-time after each addition
+
+
+
+Mi Progreso
+
+
+Peso en ejercicios: exercise dropdown → line chart of logged weights (all time)
+Récords personales: table with max logged weight per exercise
+Calorías diarias: bar chart calories vs goal
+Filter: Últimos 7 días / Últimos 30 días / Todo
+
+
+
+Mi Perfil
+
+
+Editable: nombre, peso (kg), altura (cm), objetivo
+Read-only: assigned routine name, assigned diet name
+Save button → updates /users/{uid} doc
+
+
+
+BACKEND (Express) — Keep it minimal
+
+server/
+  index.js        ← Express app, serves frontend, mounts routes
+  routes/
+    auth.js       ← POST /api/auth/register (Firebase Admin SDK)
+    food.js       ← GET /api/food/search?q= (Open Food Facts proxy)
+    bedca.js      ← GET /api/bedca/search?q= (BEDCA proxy, fallback)
+
+All Firestore CRUD (routines, diets, exercises, videos, logs) done client-side via Firebase JS SDK. No need to proxy these through Express.
+
+Firebase Admin SDK used only for:
+
+
+Creating Firebase Auth users (registration endpoint)
+Deleting users (admin delete client)
+
+
+Frontend config injection (so API keys aren't in static files):
+
+javascript// server/index.js
+app.get('/', (req, res) => {
+  const html = fs.readFileSync('./public/index.html', 'utf8');
+  const config = `<script>
+    window.FIREBASE_CONFIG = ${JSON.stringify({
+      apiKey: process.env.FIREBASE_API_KEY,
+      authDomain: process.env.FIREBASE_AUTH_DOMAIN,
+      projectId: process.env.FIREBASE_PROJECT_ID,
+      storageBucket: process.env.FIREBASE_STORAGE_BUCKET,
+      messagingSenderId: process.env.FIREBASE_MESSAGING_SENDER_ID,
+      appId: process.env.FIREBASE_APP_ID,
+    })};
+  </script>`;
+  res.send(html.replace('<head>', '<head>' + config));
+});
+
+
+UI/UX
+
+Colors:
+
+
+Background: #0f0f0f
+Card: #1a1a1a
+Card border: #2a2a2a
+Accent: #e63946 (red)
+Text primary: #ffffff
+Text secondary: #a0a0a0
+
+
+Font: Inter via Google Fonts CDN
+
+Layout:
+
+
+Desktop: fixed sidebar 240px + scrollable main content
+Mobile (<768px): sidebar hidden + fixed bottom navigation bar
+
+
+Required UI components:
+
+Toast notifications (top-right, auto-dismiss 3s):
+
+
+Success: green left border + ✓ icon
+Error: red left border + ✗ icon
+Info: blue left border
+
+
+Modals: backdrop blur, centered card, ESC closes, X button top-right. Full-screen on mobile.
+
+Spinner: centered overlay with spinning circle for async operations
+
+Skeleton loaders: grey pulsing placeholder blocks while lists load from Firestore
+
+Page transitions: CSS opacity fade 200ms when switching views
+
+
+FILE STRUCTURE
+
+/public
+  index.html
+  /css
+    styles.css
+  /js
+    firebase.js          ← init Firebase app from window.FIREBASE_CONFIG
+    auth.js              ← login, logout, onAuthStateChanged, role routing
+    ui.js                ← showToast(), showSpinner(), showModal(), fadeTransition()
+    utils.js             ← debounce(), formatDate(), exportCSV(), deepClone()
+    admin.js             ← dashboard stats, client table, CSV export
+    admin-clients.js     ← client CRUD, progress viewer modal
+    admin-routines.js    ← routine builder (blocks, exercises, copy day/block)
+    admin-nutrition.js   ← diet builder, food search integration
+    video-library.js     ← video CRUD + VideoPickerModal component
+    exercise-library.js  ← exercise CRUD + ExercisePickerModal component
+    client.js            ← Mi Rutina: view + exercise logging
+    client-nutrition.js  ← Mi Dieta: view + food logging
+    client-progress.js   ← Mi Progreso: charts + records
+    food.js              ← fetch /api/food/search, parse results
+
+/server
+  index.js
+  /routes
+    auth.js
+    food.js
+    bedca.js
+
+.env
+package.json
+README.md
+
+
+ENVIRONMENT VARIABLES
+
+envPORT=3000
+FIREBASE_API_KEY=
+FIREBASE_AUTH_DOMAIN=
+FIREBASE_PROJECT_ID=
+FIREBASE_STORAGE_BUCKET=
+FIREBASE_MESSAGING_SENDER_ID=
+FIREBASE_APP_ID=
+
+# Firebase Admin SDK (from service account JSON)
+FIREBASE_ADMIN_PROJECT_ID=
+FIREBASE_ADMIN_CLIENT_EMAIL=
+FIREBASE_ADMIN_PRIVATE_KEY=
+
+
+CRITICAL IMPLEMENTATION RULES
+
+
+Exercise log on page load: Always fetch today's log on Mi Rutina load and pre-populate checkboxes + weight inputs. Do NOT start blank if data exists.
+Real-time sync with onSnapshot: Use Firestore onSnapshot (not one-time get) for:
+
+Client's Mi Rutina (reflects routine edits by admin)
+Client's Mi Dieta (reflects diet edits by admin)
+Admin's client progress viewer
+
+
+
+Deep clone for copy operations: Always use JSON.parse(JSON.stringify(source)) when duplicating blocks or days. Never copy by reference.
+Dual write for assignment: When assigning a routine/diet to a client, ALWAYS update both the collection doc (assignedTo array) AND the user doc (assignedRoutine / assignedDiet field). Use Promise.all().
+Macro calculation formula (apply on every quantity change):
+
+
+   calories = (kcal_100g  × quantity_g) / 100
+   protein  = (protein_100g  × quantity_g) / 100
+   carbs    = (carbs_100g  × quantity_g) / 100
+   fat      = (fat_100g  × quantity_g) / 100
+
+
+Chart.js cleanup: Before rendering any chart, always call chart.destroy() if a chart instance already exists on that canvas element.
+Video URL auto-detection: if URL contains youtube.com or youtu.be, extract video ID and show https://img.youtube.com/vi/{videoId}/mqdefault.jpg as thumbnail in the library.
+All UI text in Spanish. Brand shown as "GR14" in bold white in the header/sidebar top.
+All async operations must show a spinner on start and hide it in the finally block, even if there's an error.
+Debounce all search inputs: 400ms for food search and exercise search to avoid excessive API/Firestore calls.
+
+
+
+README (include this)
+
+markdown# FitFlow — GR14
+
+## Setup
+
+1. Create Firebase project (enable Firestore + Email Auth)
+2. Go to Firebase Console → Project Settings → Service Accounts → Generate new private key
+3. Create `.env` from the template above and fill all values
+4. `npm install`
+5. `node server/index.js`
+6. Open http://localhost:3000
+7. In Firebase Console → Authentication → Add user: admin@fitflow.com (your password)
+8. In Firestore: create `/users/{uid}` doc for the admin with `role: "admin"`
+
+## Firestore Security Rules (dev)
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if request.auth != null;
+    }
+  }
+}
+
+
+Build the complete application following the priority order. Each module must be fully functional before moving to the next.
