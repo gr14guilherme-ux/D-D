@@ -33,7 +33,7 @@ app.use(express.urlencoded({ extended: true }));
 
 app.use("/api", router);
 
-const publicDir = path.resolve(process.cwd(), "artifacts/fitflow/dist/public");
+const publicDir = path.resolve(process.cwd(), "../fitflow/dist/public");
 app.use(express.static(publicDir));
 app.get("/{*path}", (_req, res) => {
   res.sendFile(path.join(publicDir, "index.html"));
